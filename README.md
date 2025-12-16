@@ -13,6 +13,9 @@ It tracks availability, latency and error budget and exposes them via a small AP
   - Success rate & error budget usage
   - Latency percentiles (p50/p90/p99)
 
+## System Architecture Diagram
+![System Architecture Diagram](slowatch-architecture-diagram.png)
+
 ## Repo structure
 
 - `slowatch-dashboard/` – Next.js + Tailwind frontend (Vercel)
