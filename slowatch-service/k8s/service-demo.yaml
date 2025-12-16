@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: slowatch-demo-svc
+spec:
+  type: LoadBalancer
+  selector:
+    app: slowatch-demo
+  ports:
+    - port: 80 # external port
+      targetPort: 3000 # container port in the pod

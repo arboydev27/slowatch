@@ -1,0 +1,19 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: slowatch-demo
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: slowatch-demo
+  template:
+    metadata:
+      labels:
+        app: slowatch-demo
+    spec:
+      containers:
+        - name: slowatch-demo
+          image: gcr.io/slowatch-demo12072025/slowatch-demo:v2
+          ports:
+            - containerPort: 3000

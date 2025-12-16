@@ -1,0 +1,106 @@
+Hour 2–4: Backend + GKE Deployment
+
+2.1 – Implement Demo Service (40–50 min)
+
+I created the slowatch-service backend using Node and Express.
+I set up three demo endpoints on port 3000:
+	•	GET /ping → returns a fast 200 OK JSON response.
+	•	GET /slow → waits a random delay between 300–2000 ms, then returns 200 OK with the delay in the JSON.
+	•	GET /error → returns 500 about 30% of the time and 200 OK otherwise, to simulate intermittent failures.
+
+I added morgan as logging middleware so every request logs the HTTP method, path, status code, and response time in milliseconds. I ran the service locally with npm start and used curl (from a second terminal) to confirm that /ping, /slow, and /error worked and that the logs appeared in the terminal.
+
+⸻⸻⸻⸻⸻⸻⸻⸻⸻⸻
+
+2.2 – Dockerize Demo Service (20–30 min)
+
+I wrote a Dockerfile for slowatch-service using the node:20-alpine base image.
+The Dockerfile:
+	•	Sets WORKDIR /usr/src/app.
+	•	Copies package*.json and runs npm install --only=production.
+	•	Copies the rest of the app files.
+	•	Exposes port 3000.
+	•	Starts the service with CMD ["node", "index.js"].
+
+I also added a .dockerignore later (to exclude node_modules, .git, and other unnecessary files from the build context). I used Docker to build a local image and verified it by running the container with docker run -p 3000:3000 ... and hitting /ping, /slow, and /error again to confirm behavior matched the local Node process.
+
+⸻⸻⸻⸻⸻⸻⸻⸻⸻⸻
+
+2.3 – GKE Cluster & Deployment (40–50 min)
+
+I installed and configured the gcloud CLI and kubectl, authenticated my account, and set my Google Cloud project. I enabled the GKE-related APIs (like container.googleapis.com) and then created a small GKE cluster:
+	•	Cluster name: slowatch-cluster
+	•	Zone: us-central1-a
+	•	Node count: 1
+
+Next, I containerized the demo service for GKE:
+	•	I built a Docker image for the demo service and tagged it as
+gcr.io/<PROJECT_ID>/slowatch-demo:v1.
+	•	Because my local machine is Apple Silicon, I used docker buildx to build and push a linux/amd64 image so that it matches the GKE node architecture.
+	•	I pushed the image to Google Container Registry.
+
+I then wrote two Kubernetes manifests:
+	•	A Deployment (deployment-demo.yaml) that runs one replica of the container image and exposes container port 3000.
+	•	A Service (service-demo.yaml) of type LoadBalancer that exposes the app on port 80 and routes traffic to pods on port 3000.
+
+I applied these manifests with kubectl apply, waited for the slowatch-demo-svc Service to get an EXTERNAL-IP, and verified the live service by calling:
+	•	curl http://EXTERNAL_IP/ping
+	•	curl http://EXTERNAL_IP/slow
+	•	curl http://EXTERNAL_IP/error
+
+This confirmed that my demo service was running on GKE behind a cloud load balancer.
+
+⸻⸻⸻⸻⸻⸻⸻⸻⸻⸻
+
+2.4 – Basic Observability Setup (20–30 min)
+
+I opened Cloud Logging → Logs Explorer in the Google Cloud Console and filtered by the Kubernetes/GKE resource for my cluster and workload. I confirmed that logs from the demo service were being collected, including the morgan lines that show method, path, status code, and response time.
+
+As a basic health signal, I created an uptime check in Cloud Monitoring targeting the /ping endpoint on the external IP of the demo service. This uptime check periodically calls /ping and reports whether the service is reachable, giving me a simple synthetic health signal for the demo service.
+
+⸻⸻⸻⸻⸻⸻⸻⸻⸻⸻
+
+Hour 4–5: SLO API (Backend 2)
+
+4.1 – Implement SLO API Logic (40–45 min)
+
+I created a second backend called slowatch-slo-api using Node and Express. This service is responsible for returning a summarized view of service health at GET /slo-summary.
+
+For v0.1, I implemented fake but realistic SLO metrics using in-process logic (no real Cloud Monitoring integration yet). The /slo-summary endpoint returns JSON fields like:
+	•	windowMinutes
+	•	totalRequests
+	•	successRate
+	•	latencyP50Ms, latencyP90Ms, latencyP99Ms
+	•	errorBudgetTarget, errorBudgetUsed
+	•	status (one of "HEALTHY", "BREACHING", or "BREACHED" based on how much of the error budget is used)
+
+I added morgan logging here as well. Locally, I ran this service on port 4000 (to avoid clashing with the demo service on 3000) and verified it using:
+	•	curl http://localhost:4000/slo-summary
+
+This confirmed that the SLO API returns a structured JSON payload that the frontend dashboard can consume later.
+
+⸻⸻⸻⸻⸻⸻⸻⸻⸻⸻
+
+4.2 – Dockerize & Deploy SLO API (30–40 min)
+
+I wrote a Dockerfile for slowatch-slo-api similar to the demo service:
+	•	Base image: node:20-alpine
+	•	WORKDIR /usr/src/app
+	•	Copy package*.json and run npm install --only=production
+	•	Copy the rest of the source
+	•	EXPOSE 4000
+	•	CMD ["node", "index.js"]
+
+I used Docker Buildx again to build a linux/amd64 image and pushed it to the same Google Container Registry project, tagged as:
+	•	gcr.io/<PROJECT_ID>/slowatch-slo-api:v1
+
+Then I created Kubernetes manifests for the SLO API:
+	•	A Deployment (deployment-slo-api.yaml) that runs one replica of the SLO API container, exposing container port 4000.
+	•	A Service (service-slo-api.yaml) of type LoadBalancer that exposes port 80 externally and routes traffic to port 4000 on the pods.
+
+I applied these manifests with kubectl apply, waited for slowatch-slo-api-svc to get an EXTERNAL-IP, and verified:
+	•	curl http://EXTERNAL_IP/slo-summary
+
+Once this returned the fake SLO JSON, I had both backends running on GKE:
+	•	slowatch-service as the demo workload.
+	•	slowatch-slo-api as the SLO summary service that my frontend dashboard can call.
